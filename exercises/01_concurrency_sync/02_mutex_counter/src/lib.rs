@@ -16,11 +16,39 @@ use std::thread;
 ///
 /// Hint: Use `Arc<Mutex<usize>>` as the shared counter.
 pub fn concurrent_counter(n_threads: usize, count_per_thread: usize) -> usize {
-    // TODO: Create Arc<Mutex<usize>> with initial value 0
-    // TODO: Spawn n_threads threads
-    // TODO: In each thread, lock() and increment count_per_thread times
-    // TODO: Join all threads, return final value
-    todo!()
+    
+    let counter = Arc::new(Mutex::new(0_usize));
+    
+    let mut v = vec![];
+
+    for _ in 0..n_threads {
+        // create a clone of counter so each worker owns its own counter
+        let current_cnt = Arc::clone(&counter);
+        
+        let h1 = thread::spawn(move || {
+            // first to get the lock, it return a std::sync::MutexGuard<'_, usize>
+            // We need use dereference to get the value
+            let mut cnt: std::sync::MutexGuard<'_, usize> = current_cnt.lock().unwrap();
+            
+            for _ in 0..count_per_thread {
+                *cnt += 1;
+            }
+        });
+        v.push(h1);
+    };
+    for h in v{
+        h.join().unwrap();
+    }
+    // NOTE: count_per_thread is a usize, and usize implements Copy.
+    // If a value’s type implements Copy, using it by value creates 
+    // a copy and leaves the original usable.
+    // The `move` closure then takes ownership of that new handle.
+    let a = 5_usize;
+    let b = a; // Copies the value from a into b.
+    println!("{a} {b}"); // Both are still usable.
+
+    let result = *counter.lock().unwrap();
+    result
 }
 
 /// Add elements to a shared vector concurrently using multiple threads.
@@ -30,9 +58,35 @@ pub fn concurrent_counter(n_threads: usize, count_per_thread: usize) -> usize {
 /// Hint: Use `Arc<Mutex<Vec<usize>>>`.
 pub fn concurrent_collect(n_threads: usize) -> Vec<usize> {
     // TODO: Create Arc<Mutex<Vec<usize>>>
-    // TODO: Each thread pushes its own id
-    // TODO: After joining all threads, sort the result and return
-    todo!()
+    let v = Arc::new(Mutex::new(vec![]));
+    let mut hs = vec![];
+
+    for id in 0..n_threads {
+        let v_owned = Arc::clone(&v);
+
+        let h = thread::spawn(move ||{
+            let mut vec = v_owned.lock().unwrap();
+            // Rust automatically dereferences the MutexGuard during a method call
+            // So we don't need to use (*vec).push(id).
+            vec.push(id);
+        });
+        hs.push(h);
+    }
+
+    for h in hs{
+        h.join().unwrap();
+    };
+
+    // vec has not implement the Copy, and if we use
+    // let result = *v.lock().unwrap(); 
+    // it will move the vector out through the guard which failed.
+    let mut result = {
+        let mut guard = v.lock().unwrap();
+        std::mem::take(&mut *guard)
+    };
+    result.sort_unstable();
+    result
+
 }
 
 #[cfg(test)]
