@@ -200,7 +200,6 @@ pub fn run_command_with_result(program: &str, args: &[&str]) -> io::Result<Strin
 ///
 pub fn pipe_through_grep(pattern: &str, input: &str) -> String {
     pipe_input(Command::new("grep").args(["-e", pattern]), input)
-
 }
 
 #[cfg(test)]
