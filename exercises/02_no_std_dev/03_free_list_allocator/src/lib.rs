@@ -38,6 +38,7 @@
 
 use core::alloc::{GlobalAlloc, Layout};
 use core::ptr::null_mut;
+use core::sync::atomic::{AtomicBool, Ordering};
 
 /// Free block header, stored at the beginning of each free memory block
 struct FreeBlock {
@@ -102,36 +103,80 @@ impl FreeListAllocator {
     }
 }
 
+// Hold this lock across a whole list operation, including in no_std builds.
+static FREE_LIST_LOCK: AtomicBool = AtomicBool::new(false);
+
 unsafe impl GlobalAlloc for FreeListAllocator {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         // Ensure block is at least large enough to hold a FreeBlock header (for future dealloc)
         let size = layout.size().max(core::mem::size_of::<FreeBlock>());
         let align = layout.align().max(core::mem::align_of::<FreeBlock>());
+        let mask: usize = align - 1;
 
-        // TODO: Step 1 — traverse free_list, find a suitable block (first-fit)
-        //
-        // Hints:
-        // - Use prev_ptr and curr to traverse the list
-        // - Check if curr address satisfies align, and (*curr).size >= size
-        // - If found, remove it from the list (update prev's next or the free_list head)
-        // - Return curr as *mut u8
+        while FREE_LIST_LOCK.swap(true, Ordering::Acquire) {
+            core::hint::spin_loop();
+        }
 
-        // TODO: Step 2 — no suitable block in free_list, allocate from bump region
-        //
-        // Same logic as 02_bump_allocator's alloc
-        todo!()
+        let mut previous = null_mut::<FreeBlock>();
+        let mut current = self.free_list_head();
+        while !current.is_null() {
+            // `*` get the content of pointer and `&` borrows it
+            let block: &FreeBlock = unsafe { &*current };
+            // `current.addr() & mask` means align
+            if block.size >= size && (current.addr() & mask) == 0 {
+                if previous.is_null() {
+                    self.set_free_list_head(block.next);
+                } else {
+                    unsafe { (*previous).next = block.next };
+                }
+                break;
+            }
+            previous = current;
+            current = block.next;
+        }
+
+        FREE_LIST_LOCK.store(false, Ordering::Release);
+        if !current.is_null() {
+            return current.cast::<u8>();
+        }
+
+        loop {
+            let current = self.bump_next.load(Ordering::SeqCst);
+            let Some(rounded) = current.checked_add(mask) else {
+                return null_mut();
+            };
+            let start = rounded & !mask;
+            let Some(end) = start.checked_add(size) else {
+                return null_mut();
+            };
+            if end > self.heap_end {
+                return null_mut();
+            }
+
+            if self
+                .bump_next
+                .compare_exchange(current, end, Ordering::SeqCst, Ordering::SeqCst)
+                .is_ok()
+            {
+                return start as *mut u8;
+            }
+        }
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
         let size = layout.size().max(core::mem::size_of::<FreeBlock>());
+        let block = ptr.cast::<FreeBlock>();
 
-        // TODO: Insert the freed block at the head of free_list
-        //
-        // Steps:
-        // 1. Cast ptr to *mut FreeBlock
-        // 2. Write FreeBlock { size, next: current list head }
-        // 3. Update free_list head to ptr
-        todo!()
+        while FREE_LIST_LOCK.swap(true, Ordering::Acquire) {
+            core::hint::spin_loop();
+        }
+
+        let next = self.free_list_head();
+
+        unsafe { block.write(FreeBlock { size, next }) };
+        self.set_free_list_head(block);
+
+        FREE_LIST_LOCK.store(false, Ordering::Release);
     }
 }
 
