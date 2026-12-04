@@ -30,10 +30,22 @@ impl CountDown {
 //
 // Hint: Use `self.get_mut()` to get `&mut Self` (since self is Pin<&mut Self>)
 impl Future for CountDown {
+    // The type that `.await` produces
     type Output = &'static str;
 
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
-        todo!()
+        let this = self.get_mut();
+        if this.count == 0 {
+            // If the work is done.
+            Poll::Ready("liftoff!")
+        }else {
+            // work here
+            this.count -= 1;
+            // Notify the coordinator that current task should be poll again.
+            cx.waker().wake_by_ref();
+            Poll::Pending
+        }
+
     }
 }
 
@@ -57,7 +69,16 @@ impl Future for YieldOnce {
     type Output = ();
 
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
-        todo!()
+        let this = self.get_mut();
+        if this.yielded == true {
+            // If the work is done.
+            Poll::Ready(())
+        }else {
+            this.yielded = true;
+            // Notify the coordinator that current task should be poll again.
+            cx.waker().wake_by_ref();
+            Poll::Pending
+        }
     }
 }
 
