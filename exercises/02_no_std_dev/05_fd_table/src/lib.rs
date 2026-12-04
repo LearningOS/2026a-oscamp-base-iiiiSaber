@@ -51,39 +51,57 @@ pub struct FdTable {
     // TODO: Design the internal structure
     // Hint: use Vec<Option<Arc<dyn File>>>
     //       the index is the fd number, None means the fd is closed or unallocated
+    entris: Vec<Option<Arc<dyn File>>>,
 }
 
 impl FdTable {
     /// Create an empty fd table
     pub fn new() -> Self {
-        // TODO
-        todo!()
+        Self { entris: vec![] }
     }
 
     /// Allocate a new fd, return the fd number.
     ///
     /// Prefers reusing the smallest closed fd number; if no free slot, appends to the end.
     pub fn alloc(&mut self, file: Arc<dyn File>) -> usize {
-        // TODO
-        todo!()
+        // his gives you the index and a mutable reference to the slot
+        for  (fd, entry) in self.entris.iter_mut().enumerate() {
+            if entry.is_none() {
+                *entry = Some(file);
+                return fd
+            }
+        }
+        let fd = self.entris.len();
+        self.entris.push(Some(file));
+        fd
     }
 
     /// Get the file object for an fd. Returns None if the fd doesn't exist or is closed.
     pub fn get(&self, fd: usize) -> Option<Arc<dyn File>> {
-        // TODO
-        todo!()
+        
+        // the get() will wrap a option, so we need two some
+        match self.entris.get(fd) {
+            Some(Some(file)) => Some(file.clone()),
+            None | Some(None) => None
+        }
+
+        // A better way
+        // self.entris.get(fd)?.clone()
     }
 
     /// Close an fd. Returns true on success, false if the fd doesn't exist or is already closed.
     pub fn close(&mut self, fd: usize) -> bool {
-        // TODO
-        todo!()
+        match self.entris.get_mut(fd) {
+            Some(entry) => {
+                entry.take().is_some()
+            }
+            _ => false
+        }
     }
 
     /// Return the number of currently allocated fds (excluding closed ones)
     pub fn count(&self) -> usize {
-        // TODO
-        todo!()
+        self.entris.iter().filter(|entry| entry.is_some()).count()
     }
 }
 
