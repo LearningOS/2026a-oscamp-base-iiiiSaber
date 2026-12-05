@@ -10,6 +10,7 @@
 //! - `UnsafeCell` provides interior mutability
 
 use std::cell::UnsafeCell;
+use std::sync::atomic::Ordering::Acquire;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Basic spin lock
@@ -40,23 +41,28 @@ impl<T> SpinLock<T> {
     /// # Safety
     /// Caller must ensure `unlock` is called after using the data.
     pub fn lock(&self) -> &mut T {
-        // TODO
-        todo!()
+        while self.locked.compare_exchange(false,true,Ordering:: Acquire, Ordering::Relaxed).is_err() {
+            core::hint::spin_loop();
+        };
+        unsafe {&mut *self.data.get()}
     }
 
     /// Release lock.
     ///
     /// TODO: Set locked to false (using Release ordering)
     pub fn unlock(&self) {
-        // TODO
-        todo!()
+        self.locked.compare_exchange(true, false, Ordering::Release, Ordering::Relaxed).unwrap();
     }
 
     /// Try to acquire lock without spinning.
     /// Returns Some(&mut T) on success, None if lock is busy.
     pub fn try_lock(&self) -> Option<&mut T> {
-        // TODO: Single compare_exchange attempt
-        todo!()
+
+        if self.locked.compare_exchange(false,true,Ordering:: Acquire, Ordering::Relaxed).is_err() {
+            None
+        } else {
+            unsafe {Some(&mut *self.data.get())}
+        }
     }
 }
 
